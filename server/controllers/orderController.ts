@@ -54,25 +54,33 @@ export const createOrder = async (req: Request, res: Response) => {
   const tax = Math.round(subtotal * 0.08 * 100) / 100;
   const total = Math.round((subtotal + deliveryFee + tax) * 100) / 100;
 
-  //   create new order
-  const order = await prisma.order.create({
-    data: {
-      userId: req.user!.id,
-      items: orderItems,
-      shippingAddress,
-      paymentMethod,
-      subtotal,
-      deliveryFee,
-      tax,
-      total,
-      statusHistory: [
-        {
-          status: "Placed",
-          note: "Order placed successfully",
-          timestamp: new Date(),
-        },
-      ],
-    },
+  // Create the order and, for cash orders, take the stock in one transaction.
+  // Card orders only take stock once the Stripe webhook confirms payment.
+  const order = await prisma.$transaction(async (tx) => {
+    const newOrder = await tx.order.create({
+      data: {
+        userId: req.user!.id,
+        items: orderItems,
+        shippingAddress,
+        paymentMethod,
+        subtotal,
+        deliveryFee,
+        tax,
+        total,
+        statusHistory: [
+          {
+            status: "Placed",
+            note: "Order placed successfully",
+            timestamp: new Date(),
+          },
+        ],
+      },
+    });
+
+    if (paymentMethod !== "card") {
+      await adjustOrderStock(tx, newOrder, "deduct");
+    }
+    return newOrder;
   });
 
   if (paymentMethod === "card") {
@@ -99,32 +107,23 @@ export const createOrder = async (req: Request, res: Response) => {
     });
     return res.json({url:session.url})
   }
-  //  if cash
-  res.json({ order }); // send order back to frontend
-
-  //   Decrease stock
-  for (const item of orderItems) {
-    await prisma.product.update({
-      where: { id: item.product },
-      data: { stock: { decrement: item.quantity } },
-    });
+  // Cash order: send background events before responding, because serverless
+  // hosts like Vercel can stop the function once the response is sent.
+  // The order is already saved, so a failure here must not fail the request.
+  try {
+    await inngest.send([
+      ...orderItems.map((item: any) => ({
+        name: "inventory/stock.updated",
+        data: { productId: item.product },
+      })),
+      // auto assign the rider after 5 minutes
+      { name: "order/placed", data: { orderId: order.id } },
+    ]);
+  } catch (error) {
+    console.error("Failed to send order events:", error);
   }
 
-  // Inngest
-  // Send stock update events for each product in the order
-  for (const item of orderItems) {
-    await inngest.send({
-      name: "inventory/stock.updated",
-      data: { productId: item.product },
-    });
-  }
-  // auto assign the rider after 5 minutes
-  await inngest.send({
-    name: "order/placed",
-    data: {
-      orderId: order.id,
-    },
-  });
+  res.json({ order });
 };
 
 // Get user's orders

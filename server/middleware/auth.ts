@@ -14,7 +14,13 @@ const auth = (req: Request, res: Response, next: NextFunction) => {
     const token = authHeader.split(" ")[1];
     const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as {
       id: string;
+      role?: string;
     };
+
+    // Rider tokens are only valid on the delivery routes
+    if (decoded.role === "delivery") {
+      return res.status(403).json({ message: "Customer account required" });
+    }
 
     req.user = { id: decoded.id };
     next();

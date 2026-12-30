@@ -111,6 +111,7 @@ export const completeDelivery = async (req: Request, res: Response) => {
 
   const updatedOrder = await prisma.order.update({
     where: { id: order.id },
+    omit: { deliveryOtp: true },
     // cash is collected on delivery, so the order is now paid
     data: {
       status: "Delivered",
@@ -224,7 +225,12 @@ export const updateDeliveryStatus = async (req: Request, res: Response) => {
 export const updateLocation = async (req: Request, res: Response) => {
   const { lat, lng } = req.body;
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lng) > 180
+  ) {
     return res.status(400).json({ message: "Invalid location" });
   }
 

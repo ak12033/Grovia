@@ -133,12 +133,12 @@ const Checkout = () => {
         <h1 className="text-2xl font-semibold text-app-green mb-8">Checkout</h1>
 
         {/* Steps */}
-        <div className="flex items-center gap-2 mb-8">
+        <div className="flex items-center gap-1 sm:gap-2 mb-8 overflow-x-auto no-scrollbar">
           {steps.map((s, i) => (
             <div key={s.key} className="flex items-center gap-2">
               <button
                 onClick={() => setStep(s.key)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${step === s.key ? "bg-app-green text-white" : "bg-white text-app-text-light"}`}
+                className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-colors ${step === s.key ? "bg-app-green text-white" : "bg-white text-app-text-light"}`}
               >
                 <s.icon className="size-4" />
                 {s.label}

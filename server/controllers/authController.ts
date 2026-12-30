@@ -25,7 +25,7 @@ export const register = async (req: Request, res: Response) => {
   const { name, email, password } = req.body;
 
   if (!name || !email || !password) {
-    return res.status(400).json({ messsage: "Please provide all fields" });
+    return res.status(400).json({ message: "Please provide all fields" });
   }
 
   const existingUser = await prisma.user.findUnique({
@@ -42,6 +42,7 @@ export const register = async (req: Request, res: Response) => {
 
   const user = await prisma.user.create({
     data: { name, email: email.toLowerCase(), password: hashedPassword },
+    include: { addresses: true },
   });
 
   const token = generateToken(user.id);

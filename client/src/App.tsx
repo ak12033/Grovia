@@ -21,6 +21,7 @@ import AdminDeliveryPartners from "./pages/admin/AdminDeliveryPartners";
 import DeliveryLogin from "./pages/delivery/DeliveryLogin";
 import DeliveryLayout from "./pages/delivery/DeliveryLayout";
 import DeliveryDashboard from "./pages/delivery/DeliveryDashboard";
+import NotFound from "./pages/NotFound";
 
 const App = () => {
   return (
@@ -56,6 +57,8 @@ const App = () => {
             <Route path="/addresses" element={<Addresses />} />
           </Route>
         </Route>
+
+        <Route path="*" element={<NotFound />} />
 
         {/* Admin pages  */}
         <Route path="/admin" element={<AdminLayout />}>

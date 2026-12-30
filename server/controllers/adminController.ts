@@ -42,6 +42,7 @@ export const getAdminStats = async (req: Request, res: Response) => {
 // get delivery partner list for admin
 export const getDeliveryPartners = async (req: Request, res: Response) => {
   const partners = await prisma.deliveryPartner.findMany({
+    omit: { password: true },
     orderBy: { createdAt: "desc" },
   });
   res.json({ partners });
@@ -56,9 +57,19 @@ export const createDeliveryPartner = async (req: Request, res: Response) => {
     return;
   }
 
+  const existing = await prisma.deliveryPartner.findUnique({
+    where: { email: email.toLowerCase() },
+  });
+  if (existing) {
+    return res
+      .status(400)
+      .json({ message: "A partner with this email already exists" });
+  }
+
   const hashedPassword = await bcrypt.hash(password, 10);
 
   const partner = await prisma.deliveryPartner.create({
+    omit: { password: true },
     data: {
       name,
       email: email.toLowerCase(),
@@ -84,6 +95,7 @@ export const updateDeliveryPartner = async (req: Request, res: Response) => {
   try {
     const partner = await prisma.deliveryPartner.update({
       where: { id: req.params.id as string },
+      omit: { password: true },
       data,
     });
     res.json({ partner });
@@ -96,6 +108,10 @@ export const updateDeliveryPartner = async (req: Request, res: Response) => {
 export const assignDeliveryPartner = async (req: Request, res: Response) => {
   const { partnerId } = req.body;
 
+  if (!partnerId) {
+    return res.status(400).json({ message: "Please select a partner" });
+  }
+
   const order = await prisma.order.findUnique({
     where: { id: req.params.id as string },
   });
@@ -104,32 +120,43 @@ export const assignDeliveryPartner = async (req: Request, res: Response) => {
     where: { id: partnerId },
   });
 
+  if (!order) return res.status(404).json({ message: "Order not found" });
+  if (!partner) return res.status(404).json({ message: "Partner not found" });
+  if (!partner.isActive) {
+    return res.status(400).json({ message: "Partner is deactivated" });
+  }
+  if (order.status === "Cancelled" || order.status === "Delivered") {
+    return res
+      .status(400)
+      .json({ message: `Order is already ${order.status.toLowerCase()}` });
+  }
+
   const otp = String(Math.floor(100000 + Math.random() * 900000));
 
-  let status = order!.status;
+  let status = order.status;
 
-  const history: any[] = Array.isArray(order!.statusHistory)
-    ? order!.statusHistory
+  const history: any[] = Array.isArray(order.statusHistory)
+    ? order.statusHistory
     : [];
 
-  if (order!.status === "Placed" || order!.status === "Confirmed") {
+  if (order.status === "Placed" || order.status === "Confirmed") {
     status = "Assigned";
     history.push({
       status: "Assigned",
-      note: `Assigned to ${partner!.name}`,
+      note: `Assigned to ${partner.name}`,
       timestamp: new Date(),
     });
   }
 
-  await prisma.order.update({
-    where: { id: order!.id },
+  const updatedOrder = await prisma.order.update({
+    where: { id: order.id },
     data: {
-      deliveryPartnerId: partner!.id,
+      deliveryPartnerId: partner.id,
       deliveryOtp: otp,
       status,
       statusHistory: history,
     },
   });
 
-  res.json({ order });
+  res.json({ order: updatedOrder });
 };

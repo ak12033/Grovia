@@ -4,15 +4,54 @@ import { inngest } from "../inngest/index.js";
 import Stripe from "stripe";
 import { adjustOrderStock } from "../utils/stock.js";
 
+const ORDER_STATUSES = [
+  "Placed",
+  "Confirmed",
+  "Assigned",
+  "Packed",
+  "Out for Delivery",
+  "Delivered",
+  "Cancelled",
+];
+
 // Create order
 // POST /api/orders
 export const createOrder = async (req: Request, res: Response) => {
-  const { items, shippingAddress, paymentMethod } = req.body;
+  const { items: rawItems, shippingAddress, paymentMethod } = req.body;
 
   // Check if order items are empty
-  if (!items || items.length === 0) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
     return res.status(400).json({ message: "No order items" });
   }
+
+  if (paymentMethod !== "card" && paymentMethod !== "cash") {
+    return res.status(400).json({ message: "Invalid payment method" });
+  }
+
+  if (!shippingAddress?.address || !shippingAddress?.city) {
+    return res.status(400).json({ message: "Delivery address is required" });
+  }
+
+  // Quantities must be whole numbers of 1 or more. Repeated lines for the same
+  // product are merged so stock is checked against their combined quantity.
+  const quantities = new Map<string, number>();
+  for (const item of rawItems) {
+    if (
+      typeof item?.product !== "string" ||
+      !Number.isSafeInteger(item.quantity) ||
+      item.quantity < 1
+    ) {
+      return res.status(400).json({ message: "Invalid item quantity" });
+    }
+    quantities.set(
+      item.product,
+      (quantities.get(item.product) ?? 0) + item.quantity,
+    );
+  }
+  const items = [...quantities].map(([product, quantity]) => ({
+    product,
+    quantity,
+  }));
 
   //   Look up actual prices from the database
   const productIds = items.map((i: any) => i.product);
@@ -26,7 +65,7 @@ export const createOrder = async (req: Request, res: Response) => {
   for (const item of items) {
     const product = productMap[item.product];
     if (!product || (product.stock ?? 0) < item.quantity) {
-      return res.status(404).json({ message: "Product out of stock" });
+      return res.status(400).json({ message: "Product out of stock" });
     }
   }
 
@@ -78,7 +117,7 @@ export const createOrder = async (req: Request, res: Response) => {
     });
 
     if (paymentMethod !== "card") {
-      await adjustOrderStock(tx, newOrder, "deduct");
+      await adjustOrderStock(tx, newOrder, "deduct", { requireStock: true });
     }
     return newOrder;
   });
@@ -175,6 +214,10 @@ export const getSingleOrder = async (req: Request, res: Response) => {
 export const updateOrderStatus = async (req: Request, res: Response) => {
   const { status, note } = req.body;
 
+  if (!ORDER_STATUSES.includes(status)) {
+    return res.status(400).json({ message: "Invalid order status" });
+  }
+
   const order = await prisma.order.findUnique({
     where: { id: req.params.id as string },
   });
@@ -197,7 +240,12 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
     // The status check stops two simultaneous updates adjusting stock twice
     const { count } = await tx.order.updateMany({
       where: { id: order.id, status: order.status },
-      data: { status, statusHistory: history },
+      data: {
+        status,
+        statusHistory: history,
+        // cash is collected on delivery
+        ...(status === "Delivered" && { isPaid: true }),
+      },
     });
     if (count === 0) return null;
 
@@ -205,7 +253,7 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
     if (status === "Cancelled" && order.status !== "Cancelled") {
       await adjustOrderStock(tx, order, "restore");
     } else if (status !== "Cancelled" && order.status === "Cancelled") {
-      await adjustOrderStock(tx, order, "deduct");
+      await adjustOrderStock(tx, order, "deduct", { requireStock: true });
     }
     return tx.order.findUnique({ where: { id: order.id } });
   });

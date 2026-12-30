@@ -222,8 +222,7 @@ const autoAssignRider = inngest.createFunction(
 
       history.push({
         status: "Assigned",
-        note: `Auto-
-        assigned to ${availableRider.name}`,
+        note: `Auto-assigned to ${availableRider.name}`,
         timestamp: new Date(),
       });
       await prisma.order.update({

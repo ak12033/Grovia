@@ -33,20 +33,27 @@ export default function DeliveryDashboard() {
 
   const watchIdRef = useRef<number | null>(null);
 
+  // Only the newest request may update the list, so a slow response for the
+  // previous tab can't replace the current one
+  const requestIdRef = useRef(0);
+
   const fetchOrders = async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     try {
       const { data } = await axios.get(
         `${API_URL}/delivery/my-deliveries?status=${tab}`,
         getAuthHeaders(),
       );
+      if (requestId !== requestIdRef.current) return;
       setOrders(data.orders);
     } catch (error: any) {
+      if (requestId !== requestIdRef.current) return;
       toast.error(
         error?.response?.data?.message || "Failed to load deliveries",
       );
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   };
 

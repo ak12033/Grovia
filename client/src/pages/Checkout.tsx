@@ -63,7 +63,6 @@ const Checkout = () => {
       };
 
       const { data } = await api.post("/orders", orderData);
-      console.log(data);
 
       if (data.url) {
         window.location.href = data.url;
@@ -71,7 +70,7 @@ const Checkout = () => {
       }
       clearCart();
       toast.success("Order placed successfully");
-      navigate(`/orders/${data.order.id}`);
+      navigate(`/order/${data.order.id}`);
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.message);
     } finally {
@@ -82,7 +81,7 @@ const Checkout = () => {
 
   // Populate address from user's default address
   useState(() => {
-    if (user?.addresses.length) {
+    if (user?.addresses?.length) {
       const defaultAddr =
         user.addresses.find((a) => a.isDefault) || user.addresses[0];
       setAddress({

@@ -56,15 +56,15 @@ const ProductCard = ({ product }: Props) => {
         )}
 
         {/* Price + Add to card */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1 truncate">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-1 min-w-0">
             <span className="text-base font-medium">
               {currency}
               {product.price.toFixed(1)}
             </span>
             <span className="text-xs text-app-text-light">/{product.unit}</span>
             {product.originalPrice > product.price && (
-              <span className="text-xs text-app-text-light line-through ml-1.5">
+              <span className="text-xs text-app-text-light line-through">
                 {currency}
                 {product.originalPrice.toFixed(1)}
               </span>

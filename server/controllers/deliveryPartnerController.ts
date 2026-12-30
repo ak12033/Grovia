@@ -62,6 +62,7 @@ export const getMyDeliveries = async (req: Request, res: Response) => {
 
   const orders = await prisma.order.findMany({
     where,
+    omit: { deliveryOtp: true }, // only the customer may see the OTP
     include: { user: { select: { name: true, email: true, phone: true } } },
     orderBy: { createdAt: "desc" },
   });
@@ -74,6 +75,7 @@ export const getMyDeliveries = async (req: Request, res: Response) => {
 export const getDeliveryDetail = async (req: Request, res: Response) => {
   const order = await prisma.order.findFirst({
     where: { id: req.params.id as string, deliveryPartnerId: req.partner!.id }, // ← must belong to THIS rider
+    omit: { deliveryOtp: true },
     include: { user: { select: { name: true, email: true, phone: true } } },
   });
 
@@ -95,8 +97,8 @@ export const completeDelivery = async (req: Request, res: Response) => {
     return res.status(400).json({ message: "Invalid Request" });
   }
 
-  if (order.deliveryOtp !== otp) {
-    return res.status(500).json({ message: "Invalid OTP" });
+  if (!order.deliveryOtp || order.deliveryOtp !== otp) {
+    return res.status(400).json({ message: "Invalid OTP" });
   }
 
   const history = order.statusHistory as any[];
@@ -109,7 +111,13 @@ export const completeDelivery = async (req: Request, res: Response) => {
 
   const updatedOrder = await prisma.order.update({
     where: { id: order.id },
-    data: { status: "Delivered", statusHistory: history, deliveryOtp: "" },
+    // cash is collected on delivery, so the order is now paid
+    data: {
+      status: "Delivered",
+      statusHistory: history,
+      deliveryOtp: "",
+      isPaid: true,
+    },
   });
 
   res.json({ order: updatedOrder, message: "Delivery completed successfully" });
@@ -154,7 +162,10 @@ export const cancelDelivery = async (req: Request, res: Response) => {
     if (count === 0) return null;
 
     await adjustOrderStock(tx, order, "restore");
-    return tx.order.findUnique({ where: { id: order.id } });
+    return tx.order.findUnique({
+      where: { id: order.id },
+      omit: { deliveryOtp: true },
+    });
   });
 
   if (!updatedOrder) {
@@ -201,6 +212,7 @@ export const updateDeliveryStatus = async (req: Request, res: Response) => {
 
   const updatedOrder = await prisma.order.update({
     where: { id: order.id },
+    omit: { deliveryOtp: true },
     data: { status, statusHistory: history },
   });
 
@@ -211,6 +223,11 @@ export const updateDeliveryStatus = async (req: Request, res: Response) => {
 // PUT /api/delivery/my-deliveries/:id/location
 export const updateLocation = async (req: Request, res: Response) => {
   const { lat, lng } = req.body;
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return res.status(400).json({ message: "Invalid location" });
+  }
+
   const order = await prisma.order.findFirst({
     where: {
       id: req.params.id as string,
@@ -219,8 +236,12 @@ export const updateLocation = async (req: Request, res: Response) => {
     },
   });
 
+  if (!order) {
+    return res.status(404).json({ message: "Active delivery not found" });
+  }
+
   await prisma.order.update({
-    where: { id: order!.id },
+    where: { id: order.id },
     data: { liveLocation: { lat, lng, updatedAt: new Date() } },
   });
   res.json({ success: true });

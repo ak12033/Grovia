@@ -42,7 +42,15 @@ app.use("/api/admin", adminRouter);
 // Error handling
 app.use((error: any, req: Request, res: Response, next: NextFunction) => {
   console.log(error);
-  res.status(500).json({ message: error.message });
+  if (res.headersSent) return next(error);
+  // Only show messages for expected (4xx) errors, never internal details
+  const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+  res.status(status).json({
+    message:
+      status === 500
+        ? "Something went wrong, please try again"
+        : error.message,
+  });
 });
 
 app.listen(port, () => {

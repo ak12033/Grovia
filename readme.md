@@ -2,6 +2,10 @@
 
 A full-stack grocery delivery application built with the **PERN stack** (PostgreSQL, Express, React, Node.js), featuring a customer storefront, an admin panel, and a delivery partner dashboard with real-time order tracking.
 
+🔗 **Live Demo:** [grovia-73jg.vercel.app](https://grovia-73jg.vercel.app/)  
+⚙️ **Live API:** [grovia-sigma.vercel.app](https://grovia-sigma.vercel.app/)  
+💻 **Repository:** [github.com/ak12033/Grovia](https://github.com/ak12033/Grovia)
+
 ---
 
 ## 📋 Table of Contents
@@ -13,6 +17,7 @@ A full-stack grocery delivery application built with the **PERN stack** (Postgre
 - [Environment Variables](#-environment-variables)
 - [Database Schema](#-database-schema)
 - [API Overview](#-api-overview)
+- [Stripe Webhook](#-stripe-webhook)
 - [Background Jobs](#-background-jobs)
 - [License](#-license)
 
@@ -235,6 +240,16 @@ Relationships are managed through Prisma, with cascading deletes on user-owned r
 | `PUT` | `/api/delivery/my-deliveries/:id/cancel` | Cancel a delivery with a reason (rider) |
 | `POST` | `/api/upload` | Upload product image (admin) |
 | `GET` | `/api/admin/stats` | Get dashboard statistics (admin) |
+
+---
+
+## 💳 Stripe Webhook
+
+Point a Stripe webhook at `<API URL>/api/stripe` with these events, and set its signing secret as `STRIPE_WEBHOOK_SECRET`:
+
+- `payment_intent.succeeded` — marks the order as paid and reduces stock
+- `payment_intent.canceled` — removes the unpaid order
+- `checkout.session.expired` — removes orders abandoned at checkout
 
 ---
 

@@ -12,6 +12,7 @@ import toast from "react-hot-toast";
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState<Product[]>([]);
+  const [totalProducts, setTotalProducts] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -35,10 +36,12 @@ const Products = () => {
       if (maxPrice) params.set("maxPrice", maxPrice);
       params.set("page", String(page));
       params.set("limit", "12");
+      params.set("inStock", "true");
 
       const { data } = await api.get(`/products?${params.toString()}`);
       setProducts(data.products);
       setTotalPages(data.pages);
+      setTotalProducts(data.total);
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error?.message);
     } finally {
@@ -109,7 +112,7 @@ const Products = () => {
                   {activeCategory ? activeCategory.name : "All Products"}
                 </h1>
                 <p className="text-sm text-app-text-light mt-0.5">
-                  {products.length} products found
+                  {totalProducts} products found
                 </p>
               </div>
 
@@ -160,12 +163,9 @@ const Products = () => {
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 xl:gap-8">
-                {products.map(
-                  (product) =>
-                    product.stock > 0 && (
-                      <ProductCard key={product.id} product={product} />
-                    ),
-                )}
+                {products.map((product) => (
+                  <ProductCard key={product.id} product={product} />
+                ))}
               </div>
             )}
 

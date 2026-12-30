@@ -30,7 +30,7 @@ const OrderTracking = () => {
 
   // live location every 10 seconds
   useEffect(() => {
-    if (!order || ["Delivered", "Cancelled", "Placed"].includes(order.status))
+    if (!order || ["Delivered", "Cancelled"].includes(order.status))
       return;
 
     const fetchLocation = async () => {
@@ -46,9 +46,10 @@ const OrderTracking = () => {
             lng: data.liveLocation?.lng,
           });
         }
-        // Also update order status if it changed
+        // Reload the order when its status changes, to get the OTP, rider and history
         if (data.status && data.status !== order.status) {
-          setOrder((prev) => (prev ? { ...prev, status: data.status } : prev));
+          const res = await api.get(`/orders/${id}`);
+          setOrder(res.data.order);
         }
       } catch {}
     };
@@ -77,7 +78,7 @@ const OrderTracking = () => {
               Order #{order!.id.slice(-8).toUpperCase()}
             </h1>
             <p className="text-sm text-app-text-light mt-1">
-              Placed on
+              Placed on{" "}
               {new Date(order!.createdAt).toLocaleDateString("en-US", {
                 month: "long",
                 day: "numeric",
@@ -144,7 +145,7 @@ const OrderTracking = () => {
                 <br />
                 {order?.shippingAddress.address}
                 <br />
-                {order?.shippingAddress.city},{order?.shippingAddress.state}
+                {order?.shippingAddress.city}, {order?.shippingAddress.state}{" "}
                 {order?.shippingAddress.zip}
               </p>
             </div>

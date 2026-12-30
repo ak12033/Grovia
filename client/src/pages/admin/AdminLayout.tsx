@@ -44,14 +44,14 @@ export default function AdminLayout() {
               <ShieldIcon className="size-5 text-green-900" /> Admin Panel
             </h2>
           </div>
-          <nav className="flex flex-col gap-1.5">
+          <nav className="flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
             {AdminLinkData.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}
                 end={true}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 p-2.5 rounded-md text-sm transition-colors ${
+                  `flex items-center gap-3 p-2.5 rounded-md text-sm whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? "bg-app-green text-white"
                       : "text-app-text-light hover:bg-orange-50 hover:text-zinc-900"
@@ -63,7 +63,7 @@ export default function AdminLayout() {
             ))}
           </nav>
         </aside>
-        <main className="flex-1 overflow-y-auto no-scrollbar pb-20">
+        <main className="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-20">
           <Outlet />
         </main>
       </div>

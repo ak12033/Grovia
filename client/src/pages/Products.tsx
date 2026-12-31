@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Product } from "../types";
 import { categoriesData } from "../assets/assets";
@@ -24,7 +24,12 @@ const Products = () => {
   const minPrice = searchParams.get("minPrice") || "";
   const maxPrice = searchParams.get("maxPrice") || "";
 
+  // Only the newest request may update the list, so a slow response for an
+  // earlier filter can't replace the current one
+  const requestIdRef = useRef(0);
+
   const fetchProducts = async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
 
     try {
@@ -39,13 +44,15 @@ const Products = () => {
       params.set("inStock", "true");
 
       const { data } = await api.get(`/products?${params.toString()}`);
+      if (requestId !== requestIdRef.current) return;
       setProducts(data.products);
       setTotalPages(data.pages);
       setTotalProducts(data.total);
     } catch (error: any) {
+      if (requestId !== requestIdRef.current) return;
       toast.error(error?.response?.data?.message || error?.message);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   };
 

@@ -3,6 +3,7 @@ import { prisma } from "../config/prisma.js";
 import { inngest } from "../inngest/index.js";
 import Stripe from "stripe";
 import { adjustOrderStock } from "../utils/stock.js";
+import { needsRefund, refundOrder } from "../utils/refund.js";
 
 const ORDER_STATUSES = [
   "Placed",
@@ -13,6 +14,9 @@ const ORDER_STATUSES = [
   "Delivered",
   "Cancelled",
 ];
+
+// Cancelling can call Stripe, which may take longer than the 5s default
+const REFUND_TX_OPTIONS = { timeout: 20000 };
 
 // Create order
 // POST /api/orders
@@ -226,13 +230,28 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
     return res.status(404).json({ message: "Order not found" });
   }
 
+  // Cancelling a paid card order refunds it, so it can't be reopened
+  if (
+    order.status === "Cancelled" &&
+    status !== "Cancelled" &&
+    needsRefund(order)
+  ) {
+    return res
+      .status(400)
+      .json({ message: "Cancelled card orders cannot be reopened" });
+  }
+
+  const cancelling = status === "Cancelled" && order.status !== "Cancelled";
+
   const history = (
     Array.isArray(order.statusHistory) ? order.statusHistory : []
   ) as any[];
 
   history.push({
     status,
-    note: note || `Order ${status.toLowerCase()}`,
+    note:
+      (note || `Order ${status.toLowerCase()}`) +
+      (cancelling && needsRefund(order) ? " (payment refunded)" : ""),
     timestamp: new Date(),
   });
 
@@ -250,13 +269,15 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
     if (count === 0) return null;
 
     // Restore stock when cancelling, take it again if a cancelled order is reopened
-    if (status === "Cancelled" && order.status !== "Cancelled") {
+    if (cancelling) {
       await adjustOrderStock(tx, order, "restore");
+      // Last step: if the refund fails, the cancellation is rolled back
+      await refundOrder(order);
     } else if (status !== "Cancelled" && order.status === "Cancelled") {
       await adjustOrderStock(tx, order, "deduct", { requireStock: true });
     }
     return tx.order.findUnique({ where: { id: order.id } });
-  });
+  }, REFUND_TX_OPTIONS);
 
   if (!updatedOrder) {
     return res

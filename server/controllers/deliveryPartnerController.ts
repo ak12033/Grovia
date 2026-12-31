@@ -5,6 +5,7 @@ import { prisma } from "../config/prisma.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { adjustOrderStock } from "../utils/stock.js";
+import { needsRefund, refundOrder } from "../utils/refund.js";
 
 const generateToken = (id: string) => {
   return jwt.sign({ id, role: "delivery" }, process.env.JWT_SECRET as string, {
@@ -149,12 +150,13 @@ export const cancelDelivery = async (req: Request, res: Response) => {
 
   history.push({
     status: "Cancelled",
-    note: reason || "",
+    note:
+      (reason || "") + (needsRefund(order) ? " (payment refunded)" : ""),
     timestamp: new Date(),
   });
 
-  // Cancel and restore stock together. The status check makes sure stock is
-  // only restored once, even if two requests arrive at the same time.
+  // Cancel, restore stock and refund together. The status check makes sure this
+  // only happens once, even if two requests arrive at the same time.
   const updatedOrder = await prisma.$transaction(async (tx) => {
     const { count } = await tx.order.updateMany({
       where: { id: order.id, status: order.status },
@@ -163,11 +165,13 @@ export const cancelDelivery = async (req: Request, res: Response) => {
     if (count === 0) return null;
 
     await adjustOrderStock(tx, order, "restore");
+    // Last step: if the refund fails, the cancellation is rolled back
+    await refundOrder(order);
     return tx.order.findUnique({
       where: { id: order.id },
       omit: { deliveryOtp: true },
     });
-  });
+  }, { timeout: 20000 }); // Stripe can take longer than the 5s default
 
   if (!updatedOrder) {
     return res

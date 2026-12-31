@@ -39,6 +39,16 @@ export default function AdminOrders() {
   }, []);
 
   const handleStatusChange = async (id: string, newStatus: string) => {
+    // Refunds can't be undone, so check before cancelling a paid card order
+    const order = orders.find((o) => o.id === id);
+    if (
+      newStatus === "Cancelled" &&
+      order?.paymentMethod === "card" &&
+      order.isPaid &&
+      !window.confirm("Cancel this order and refund the customer's card?")
+    ) {
+      return;
+    }
     try {
       await api.put(`/orders/${id}/status`, { status: newStatus });
       toast.success("Order status updated");

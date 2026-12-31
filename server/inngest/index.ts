@@ -4,6 +4,9 @@ import sendEmail from "../config/nodemailer.js";
 
 const LOW_STOCK_THRESHOLD = 10;
 
+// Keep looking for a free rider every 5 minutes, for up to 12 hours
+const MAX_ASSIGN_ATTEMPTS = 144;
+
 // Create a client to send and receive events
 export const inngest = new Inngest({ id: "grocery-delivery" });
 
@@ -175,6 +178,8 @@ const autoAssignRider = inngest.createFunction(
     id: "auto-assign-rider",
     name: "Auto Assign Delivery Rider",
     triggers: [{ event: "order/placed" }],
+    // One at a time, so two orders can't pick the same free rider
+    concurrency: 1,
   },
   async ({ event, step }) => {
     const { orderId } = event.data;
@@ -182,7 +187,7 @@ const autoAssignRider = inngest.createFunction(
     // Wait 5 minutes before attempting assignment
     await step.sleep("wait-5-min", "5m");
 
-    const result = await step.run("assign-rider", async () => {
+    const assignRider = async () => {
       const order = await prisma.order.findUnique({ where: { id: orderId } });
 
       // skip if order doesn't exist,already assigned, or cancelled
@@ -211,7 +216,7 @@ const autoAssignRider = inngest.createFunction(
       });
 
       if (!availableRider)
-        return { skipped: true, reason: "No riders available" };
+        return { retry: true, reason: "No riders available" };
 
       // Generate 6-digit OTP
       const otp = Math.floor(100000 + Math.random() * 900000).toString();
@@ -225,8 +230,9 @@ const autoAssignRider = inngest.createFunction(
         note: `Auto-assigned to ${availableRider.name}`,
         timestamp: new Date(),
       });
-      await prisma.order.update({
-        where: { id: orderId },
+      // Only assign if the order wasn't changed (e.g. cancelled) meanwhile
+      const { count } = await prisma.order.updateMany({
+        where: { id: orderId, status: order.status, deliveryPartnerId: null },
         data: {
           deliveryPartnerId: availableRider.id,
           deliveryOtp: otp,
@@ -234,20 +240,34 @@ const autoAssignRider = inngest.createFunction(
           statusHistory: history,
         },
       });
+      if (count === 0) return { retry: true, reason: "Order was just updated" };
+
       return {
         assigned: true,
         riderId: availableRider.id,
         riderName: availableRider.name,
         orderId: orderId,
       };
-    });
+    };
+
+    let result = await step.run("assign-rider", assignRider);
+
+    // Every rider was busy: wait and try again
+    for (
+      let attempt = 2;
+      "retry" in result && attempt <= MAX_ASSIGN_ATTEMPTS;
+      attempt++
+    ) {
+      await step.sleep(`wait-before-attempt-${attempt}`, "5m");
+      result = await step.run(`assign-rider-attempt-${attempt}`, assignRider);
+    }
 
     return result;
   },
 );
 
 /*
-Order placed     → wait 5min → auto assign rider    (autoAssignRider)
+Order placed     → wait 5min → auto assign rider, retry while all are busy (autoAssignRider)
 Stock updated    → stock low? → email admin          (checkLowStock)
 1st of month     → send deals to all users           (sendMonthlyOffers)
  */
